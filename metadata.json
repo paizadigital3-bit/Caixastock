@@ -1,0 +1,6 @@
+{
+  "name": "CaixaStock",
+  "description": "Gestão de stock, vendas, fiados e controlo financeiro 100% offline em Kwanzas (Kz).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated merchant profile and subscription status.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "subscriptionStatus": { "type": "string", "enum": ["none", "pending", "active", "expired"] },
+        "planMonths": { "type": "number" },
+        "activatedAt": { "type": "string", "maxLength": 40 },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "activeKeyCode": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "subscriptionStatus", "planMonths", "createdAt", "updatedAt"]
+    },
+    "StoreState": {
+      "title": "StoreState",
+      "description": "Offline-first store snapshot synchronized per user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "version": { "type": "number" },
+        "capitalLiquid": { "type": "number" },
+        "reportsPin": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[0-9]{4}$" },
+        "products": { "type": "array" },
+        "sales": { "type": "array" },
+        "fiados": { "type": "array" },
+        "expenses": { "type": "array" },
+        "stockPurchases": { "type": "array" },
+        "capitalAdjustments": { "type": "array" },
+        "archivedMonths": { "type": "array" },
+        "pastMonthsOperations": { "type": "array" },
+        "clientUpdatedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "version",
+        "capitalLiquid",
+        "reportsPin",
+        "products",
+        "sales",
+        "fiados",
+        "expenses",
+        "stockPurchases",
+        "capitalAdjustments",
+        "archivedMonths",
+        "pastMonthsOperations",
+        "clientUpdatedAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionConfig": {
+      "title": "SubscriptionConfig",
+      "description": "Creator-managed subscription pricing and bank IBAN settings.",
+      "type": "object",
+      "properties": {
+        "price6MonthsKz": { "type": "number" },
+        "price12MonthsKz": { "type": "number" },
+        "iban": { "type": "string", "maxLength": 64 },
+        "bankName": { "type": "string", "maxLength": 80 },
+        "bankHolderName": { "type": "string", "maxLength": 100 },
+        "supportWhatsapp": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["price6MonthsKz", "price12MonthsKz", "iban", "bankName", "bankHolderName", "supportWhatsapp", "updatedBy", "updatedAt"]
+    },
+    "ActivationRequest": {
+      "title": "ActivationRequest",
+      "description": "Customer transfer receipt and contact data submitted for subscription approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "customerPhone": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "planMonths": { "type": "number" },
+        "amountKz": { "type": "number" },
+        "receiptDataUrl": { "type": "string", "minLength": 10, "maxLength": 650000 },
+        "receiptFileName": { "type": "string", "maxLength": 160 },
+        "receiptMimeType": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "issuedKeyCode": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "uid",
+        "customerName",
+        "customerEmail",
+        "customerPhone",
+        "planMonths",
+        "amountKz",
+        "receiptDataUrl",
+        "receiptFileName",
+        "receiptMimeType",
+        "status",
+        "issuedKeyCode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivationKey": {
+      "title": "ActivationKey",
+      "description": "Activation code issued by the creator to unlock 6 or 12 months access.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planMonths": { "type": "number" },
+        "assignedEmail": { "type": "string", "maxLength": 160 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["unused", "used", "revoked"] },
+        "usedByUid": { "type": "string", "maxLength": 128 },
+        "usedByEmail": { "type": "string", "maxLength": 160 },
+        "usedAt": { "type": "string", "maxLength": 40 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "planMonths",
+        "assignedEmail",
+        "requestId",
+        "status",
+        "usedByUid",
+        "usedByEmail",
+        "usedAt",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubscriptionEarning": {
+      "title": "SubscriptionEarning",
+      "description": "Immutable revenue ledger entry recorded whenever the creator approves a comprovativo via activation key or direct activation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "planMonths": { "type": "number" },
+        "amountKz": { "type": "number" },
+        "activationType": { "type": "string", "enum": ["key", "direct"] },
+        "keyCode": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "requestId",
+        "uid",
+        "customerName",
+        "customerEmail",
+        "planMonths",
+        "amountKz",
+        "activationType",
+        "keyCode",
+        "createdByEmail",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserAccount" },
+      "description": "Merchant profile and subscription state isolated per userId."
+    },
+    "/stores/{userId}": {
+      "schema": { "$ref": "StoreState" },
+      "description": "Cloud mirror of the merchant's offline-first CaixaStock inventory, sales, fiados, and expenses."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "SubscriptionConfig" },
+      "description": "Creator-managed subscription plans and IBAN configuration (doc id: subscription)."
+    },
+    "/activation_requests/{requestId}": {
+      "schema": { "$ref": "ActivationRequest" },
+      "description": "Customer payment comprovativos and contact details awaiting creator review."
+    },
+    "/activation_keys/{keyCode}": {
+      "schema": { "$ref": "ActivationKey" },
+      "description": "Creator-generated activation codes redeemed atomically by customers."
+    },
+    "/subscription_earnings/{earningId}": {
+      "schema": { "$ref": "SubscriptionEarning" },
+      "description": "Creator-only persistent revenue entries created once per approved comprovativo."
+    }
+  }
+}

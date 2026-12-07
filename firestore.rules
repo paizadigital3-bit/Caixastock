@@ -1,0 +1,556 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email.lower() == 'paizadigital3@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isBoundedMapList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'subscriptionStatus',
+          'planMonths',
+          'activatedAt',
+          'expiresAt',
+          'activeKeyCode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'subscriptionStatus',
+          'planMonths',
+          'activatedAt',
+          'expiresAt',
+          'activeKeyCode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.subscriptionStatus in ['none', 'pending', 'active', 'expired'] &&
+        data.planMonths is number && data.planMonths in [0, 6, 12] &&
+        data.activatedAt is string && data.activatedAt.size() <= 40 &&
+        data.expiresAt is string && data.expiresAt.size() <= 40 &&
+        data.activeKeyCode is string && data.activeKeyCode.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStore(data) {
+      return data.keys().hasAll([
+          'ownerUid',
+          'version',
+          'capitalLiquid',
+          'reportsPin',
+          'products',
+          'sales',
+          'fiados',
+          'expenses',
+          'stockPurchases',
+          'capitalAdjustments',
+          'archivedMonths',
+          'pastMonthsOperations',
+          'clientUpdatedAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid',
+          'version',
+          'capitalLiquid',
+          'reportsPin',
+          'products',
+          'sales',
+          'fiados',
+          'expenses',
+          'stockPurchases',
+          'capitalAdjustments',
+          'archivedMonths',
+          'pastMonthsOperations',
+          'clientUpdatedAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        data.version is number && data.version >= 1 && data.version <= 100 &&
+        data.capitalLiquid is number && data.capitalLiquid >= 0 &&
+        data.reportsPin is string && data.reportsPin.size() == 4 && data.reportsPin.matches('^[0-9]{4}$') &&
+        isBoundedMapList(data.products, 1500) &&
+        isBoundedMapList(data.sales, 5000) &&
+        isBoundedMapList(data.fiados, 2000) &&
+        isBoundedMapList(data.expenses, 3000) &&
+        isBoundedMapList(data.stockPurchases, 3000) &&
+        isBoundedMapList(data.capitalAdjustments, 1000) &&
+        isBoundedMapList(data.archivedMonths, 240) &&
+        isBoundedMapList(data.pastMonthsOperations, 3000) &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 40 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll([
+          'price6MonthsKz',
+          'price12MonthsKz',
+          'iban',
+          'bankName',
+          'bankHolderName',
+          'supportWhatsapp',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'price6MonthsKz',
+          'price12MonthsKz',
+          'iban',
+          'bankName',
+          'bankHolderName',
+          'supportWhatsapp',
+          'updatedBy',
+          'updatedAt'
+        ]) &&
+        data.price6MonthsKz is number && data.price6MonthsKz >= 0 &&
+        data.price12MonthsKz is number && data.price12MonthsKz >= 0 &&
+        data.iban is string && data.iban.size() <= 64 &&
+        data.bankName is string && data.bankName.size() <= 80 &&
+        data.bankHolderName is string && data.bankHolderName.size() <= 100 &&
+        data.supportWhatsapp is string && data.supportWhatsapp.size() <= 40 &&
+        data.updatedBy is string && data.updatedBy.size() <= 160 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivationRequest(data) {
+      return data.keys().hasAll([
+          'id',
+          'uid',
+          'customerName',
+          'customerEmail',
+          'customerPhone',
+          'planMonths',
+          'amountKz',
+          'receiptDataUrl',
+          'receiptFileName',
+          'receiptMimeType',
+          'status',
+          'issuedKeyCode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'uid',
+          'customerName',
+          'customerEmail',
+          'customerPhone',
+          'planMonths',
+          'amountKz',
+          'receiptDataUrl',
+          'receiptFileName',
+          'receiptMimeType',
+          'status',
+          'issuedKeyCode',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+        data.customerPhone is string && data.customerPhone.size() >= 4 && data.customerPhone.size() <= 40 &&
+        data.planMonths is number && data.planMonths in [6, 12] &&
+        data.amountKz is number && data.amountKz >= 0 &&
+        data.receiptDataUrl is string && data.receiptDataUrl.size() >= 10 && data.receiptDataUrl.size() <= 650000 &&
+        data.receiptFileName is string && data.receiptFileName.size() <= 160 &&
+        data.receiptMimeType is string && data.receiptMimeType.size() <= 80 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.issuedKeyCode is string && data.issuedKeyCode.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivationKey(data) {
+      return data.keys().hasAll([
+          'code',
+          'planMonths',
+          'assignedEmail',
+          'requestId',
+          'status',
+          'usedByUid',
+          'usedByEmail',
+          'usedAt',
+          'createdByEmail',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code',
+          'planMonths',
+          'assignedEmail',
+          'requestId',
+          'status',
+          'usedByUid',
+          'usedByEmail',
+          'usedAt',
+          'createdByEmail',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.code is string && data.code.size() >= 6 && data.code.size() <= 40 && data.code.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.planMonths is number && data.planMonths in [6, 12] &&
+        data.assignedEmail is string && data.assignedEmail.size() <= 160 &&
+        data.requestId is string && data.requestId.size() <= 128 &&
+        data.status in ['unused', 'used', 'revoked'] &&
+        data.usedByUid is string && data.usedByUid.size() <= 128 &&
+        data.usedByEmail is string && data.usedByEmail.size() <= 160 &&
+        data.usedAt is string && data.usedAt.size() <= 40 &&
+        data.createdByEmail is string && data.createdByEmail.size() <= 160 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionEarning(data) {
+      return data.keys().hasAll([
+          'id',
+          'requestId',
+          'uid',
+          'customerName',
+          'customerEmail',
+          'planMonths',
+          'amountKz',
+          'activationType',
+          'keyCode',
+          'createdByEmail',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'requestId',
+          'uid',
+          'customerName',
+          'customerEmail',
+          'planMonths',
+          'amountKz',
+          'activationType',
+          'keyCode',
+          'createdByEmail',
+          'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.requestId) &&
+        isValidId(data.uid) &&
+        data.id == data.requestId &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120 &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+        data.planMonths is number && data.planMonths in [6, 12] &&
+        data.amountKz is number && data.amountKz >= 0 &&
+        data.activationType in ['key', 'direct'] &&
+        data.keyCode is string && data.keyCode.size() >= 6 && data.keyCode.size() <= 40 &&
+        data.createdByEmail is string && data.createdByEmail.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    // Startup connectivity check document
+    match /test/connection {
+      allow get: if isSignedIn();
+      allow list, write: if false;
+    }
+
+    // Admin allowlist docs (optional extra admins)
+    match /admins/{adminUid} {
+      allow get: if isOwner(adminUid) || isAdmin();
+      allow list, write: if false;
+    }
+
+    // Merchant profiles and subscription state
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().subscriptionStatus == 'none' &&
+        incoming().planMonths == 0 &&
+        incoming().activatedAt == '' &&
+        incoming().expiresAt == '' &&
+        incoming().activeKeyCode == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'email',
+              'subscriptionStatus',
+              'planMonths',
+              'activatedAt',
+              'expiresAt',
+              'activeKeyCode',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            isVerifiedOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+          ) ||
+          (
+            isVerifiedOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionStatus', 'updatedAt']) &&
+            incoming().subscriptionStatus == 'pending' &&
+            existing().subscriptionStatus in ['none', 'expired', 'pending', 'active']
+          ) ||
+          (
+            isVerifiedOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'subscriptionStatus',
+              'planMonths',
+              'activatedAt',
+              'expiresAt',
+              'activeKeyCode',
+              'updatedAt'
+            ]) &&
+            incoming().subscriptionStatus == 'active' &&
+            incoming().activeKeyCode.size() >= 6 &&
+            exists(/databases/$(database)/documents/activation_keys/$(incoming().activeKeyCode)) &&
+            get(/databases/$(database)/documents/activation_keys/$(incoming().activeKeyCode)).data.status == 'unused' &&
+            get(/databases/$(database)/documents/activation_keys/$(incoming().activeKeyCode)).data.planMonths == incoming().planMonths &&
+            (
+              get(/databases/$(database)/documents/activation_keys/$(incoming().activeKeyCode)).data.assignedEmail == '' ||
+              get(/databases/$(database)/documents/activation_keys/$(incoming().activeKeyCode)).data.assignedEmail.lower() == request.auth.token.email.lower()
+            ) &&
+            getAfter(/databases/$(database)/documents/activation_keys/$(incoming().activeKeyCode)).data.status == 'used' &&
+            getAfter(/databases/$(database)/documents/activation_keys/$(incoming().activeKeyCode)).data.usedByUid == request.auth.uid
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Store offline-first cloud sync document
+    match /stores/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidStore(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidStore(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'version',
+          'capitalLiquid',
+          'reportsPin',
+          'products',
+          'sales',
+          'fiados',
+          'expenses',
+          'stockPurchases',
+          'capitalAdjustments',
+          'archivedMonths',
+          'pastMonthsOperations',
+          'clientUpdatedAt',
+          'updatedAt'
+        ]);
+
+      allow delete: if (isVerifiedOwner(userId) || isAdmin()) && isValidId(userId);
+    }
+
+    // Subscription pricing and IBAN config
+    match /app_config/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        configId == 'subscription' &&
+        isValidAppConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        configId == 'subscription' &&
+        isValidAppConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'price6MonthsKz',
+          'price12MonthsKz',
+          'iban',
+          'bankName',
+          'bankHolderName',
+          'supportWhatsapp',
+          'updatedBy',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Payment comprovativos submitted by customers
+    match /activation_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidActivationRequest(incoming()) &&
+        incoming().id == requestId &&
+        incoming().uid == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().issuedKeyCode == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidActivationRequest(incoming()) &&
+        existing().status == 'pending' &&
+        existing().issuedKeyCode == '' &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().id == existing().id &&
+        incoming().uid == existing().uid &&
+        incoming().planMonths == existing().planMonths &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'issuedKeyCode', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Activation keys issued by creator (strictly 1 key per pending comprovativo)
+    match /activation_keys/{keyCode} {
+      allow get: if isValidId(keyCode) && (isAdmin() || isVerifiedUser());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(keyCode) &&
+        isValidActivationKey(incoming()) &&
+        incoming().code == keyCode &&
+        incoming().status == 'unused' &&
+        incoming().usedByUid == '' &&
+        incoming().usedByEmail == '' &&
+        incoming().usedAt == '' &&
+        isValidId(incoming().requestId) &&
+        exists(/databases/$(database)/documents/activation_requests/$(incoming().requestId)) &&
+        get(/databases/$(database)/documents/activation_requests/$(incoming().requestId)).data.status == 'pending' &&
+        get(/databases/$(database)/documents/activation_requests/$(incoming().requestId)).data.issuedKeyCode == '' &&
+        get(/databases/$(database)/documents/activation_requests/$(incoming().requestId)).data.planMonths == incoming().planMonths &&
+        getAfter(/databases/$(database)/documents/activation_requests/$(incoming().requestId)).data.issuedKeyCode == keyCode &&
+        getAfter(/databases/$(database)/documents/activation_requests/$(incoming().requestId)).data.status == 'approved' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(keyCode) &&
+        isValidActivationKey(incoming()) &&
+        incoming().code == existing().code &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'planMonths',
+              'assignedEmail',
+              'requestId',
+              'status',
+              'usedByUid',
+              'usedByEmail',
+              'usedAt',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            isVerifiedUser() &&
+            existing().status == 'unused' &&
+            incoming().status == 'used' &&
+            incoming().usedByUid == request.auth.uid &&
+            (existing().assignedEmail == '' || existing().assignedEmail.lower() == request.auth.token.email.lower()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'usedByUid',
+              'usedByEmail',
+              'usedAt',
+              'updatedAt'
+            ]) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeKeyCode == keyCode &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.subscriptionStatus == 'active'
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(keyCode);
+    }
+
+    // Persistent subscription earnings ledger (creator-only, 1 immutable entry per approved comprovativo)
+    match /subscription_earnings/{earningId} {
+      allow get: if isValidId(earningId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(earningId) &&
+        isValidSubscriptionEarning(incoming()) &&
+        incoming().id == earningId &&
+        incoming().requestId == earningId &&
+        getAfter(/databases/$(database)/documents/activation_requests/$(earningId)).data.status == 'approved' &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}
