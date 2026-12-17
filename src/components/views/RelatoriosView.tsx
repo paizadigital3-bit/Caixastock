@@ -712,12 +712,12 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
               className="min-h-[42px] px-4 py-2 rounded-xl bg-red-950/40 border border-red-800/50 text-xs font-semibold text-red-300 hover:bg-red-900/50 inline-flex items-center gap-2 cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Limpar Todos os Dados Locais</span>
+              <span>Limpar Todos os Dados</span>
             </button>
           ) : (
             <div className="p-4 rounded-xl bg-red-950/40 border border-red-700/60 space-y-3 max-w-md">
               <p className="text-xs font-semibold text-red-200">
-                Atenção: Esta ação apaga todos os produtos, vendas, fiados e histórico do aparelho. Confirme o seu PIN atual para continuar:
+                Atenção: Esta ação apaga todos os produtos, vendas, fiados e histórico deste aparelho (e ao sincronizar apaga também os dados antigos da nuvem para manter apenas os novos). Confirme o seu PIN atual para continuar:
               </p>
               <div className="flex items-center gap-2">
                 <input
@@ -736,7 +736,10 @@ export const RelatoriosView: React.FC<RelatoriosViewProps> = ({
                       onClearAllData();
                       setShowClearConfirm(false);
                       setClearPinConfirm('');
-                      setBackupMsg({ type: 'ok', text: 'Todos os dados locais foram limpos.' });
+                      setBackupMsg({
+                        type: 'ok',
+                        text: 'Dados antigos limpos. Os novos registos substituirão a nuvem ao sincronizar.',
+                      });
                     } else {
                       setBackupMsg({ type: 'err', text: 'PIN incorreto para limpeza de dados.' });
                     }

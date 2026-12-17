@@ -52,6 +52,7 @@ import {
 } from './utils/storage';
 import {
   formatKz,
+  formatStockBreakdown,
   generateId,
   getMonthLabelPT,
   getTodayDateString,
@@ -216,7 +217,10 @@ export default function App() {
     ) {
       const summary =
         newlyLow.length === 1
-          ? `${newlyLow[0].name} está com stock baixo (${newlyLow[0].stockUnits} un).`
+          ? `${newlyLow[0].name} está com stock baixo (${formatStockBreakdown(
+              newlyLow[0].stockUnits,
+              newlyLow[0].unitsPerBox
+            )}).`
           : `${newlyLow.length} produtos com stock baixo (ex: ${newlyLow[0].name}).`;
       triggerDeviceNotification('Alerta de Stock Baixo · CaixaStock', summary);
     }
@@ -286,6 +290,17 @@ export default function App() {
       if (!mounted || activeUidRef.current !== bootUid) return;
       if (idbData) {
         setData((current) => {
+          const currentReset = current.resetAt || '';
+          const idbReset = idbData.resetAt || '';
+          if (currentReset > idbReset) {
+            persistState(current, bootUid);
+            return current;
+          }
+          if (idbReset > currentReset) {
+            dataRef.current = idbData;
+            persistState(idbData, bootUid);
+            return idbData;
+          }
           if (isStoreDataEmpty(current) && !isStoreDataEmpty(idbData)) {
             dataRef.current = idbData;
             persistState(idbData, bootUid);
@@ -420,21 +435,40 @@ export default function App() {
       let accountLocal = loadLocalSync(uid);
       const accountIdb = await loadFromIndexedDB(uid);
       if (activeUidRef.current !== uid) return;
-      if (accountIdb && !isStoreDataEmpty(accountIdb)) {
-        if (isStoreDataEmpty(accountLocal)) {
+      if (accountIdb) {
+        const accReset = accountLocal.resetAt || '';
+        const idbReset = accountIdb.resetAt || '';
+        if (idbReset > accReset) {
           accountLocal = accountIdb;
-        } else if (accountIdb.lastUpdated > accountLocal.lastUpdated) {
-          accountLocal = mergeCaixaStockData(accountLocal, accountIdb);
+        } else if (idbReset === accReset && !isStoreDataEmpty(accountIdb)) {
+          if (isStoreDataEmpty(accountLocal)) {
+            accountLocal = accountIdb;
+          } else if (accountIdb.lastUpdated > accountLocal.lastUpdated) {
+            accountLocal = mergeCaixaStockData(accountLocal, accountIdb);
+          }
         }
       }
 
-      // Only if user created offline guest items BEFORE signing into any account, adopt & clear guest
+      // Adopt offline guest work (including an explicit PIN reset done offline) before signing in
       const guestLocal = loadLocalSync(null);
-      if (!isStoreDataEmpty(guestLocal) && isStoreDataEmpty(accountLocal)) {
+      const guestQueue = loadSyncQueue(null);
+      const guestHasExplicitReset =
+        guestQueue.some((op) => op.type === 'clear_all' || op.type === 'restore_backup') ||
+        (Boolean(guestLocal.resetAt) &&
+          (guestLocal.resetAt || '') > (accountLocal.resetAt || ''));
+
+      if (guestHasExplicitReset) {
+        accountLocal = {
+          ...guestLocal,
+          resetAt: guestLocal.resetAt || new Date().toISOString(),
+        };
+        await clearAccountLocalState(null);
+        enqueueSyncOp('clear_all', uid);
+      } else if (!isStoreDataEmpty(guestLocal) && isStoreDataEmpty(accountLocal)) {
         accountLocal = guestLocal;
         await clearAccountLocalState(null);
         enqueueSyncOp('adopt_guest_offline', uid);
-      } else if (!isStoreDataEmpty(guestLocal)) {
+      } else if (!isStoreDataEmpty(guestLocal) || guestLocal.resetAt) {
         // Never allow leftover guest cache to leak later
         await clearAccountLocalState(null);
       }
@@ -495,10 +529,29 @@ export default function App() {
         if (activeUidRef.current !== uid) return;
 
         const localNow = dataRef.current;
-        const hadPending = loadSyncQueue(uid).length > 0;
+        const currentQueue = loadSyncQueue(uid);
+        const hadPending = currentQueue.length > 0;
+        const localReset = localNow.resetAt || '';
+        const remoteReset = remote?.resetAt || '';
+        const hadLocalReset =
+          currentQueue.some((op) => op.type === 'clear_all' || op.type === 'restore_backup') ||
+          localReset > remoteReset;
 
-        if (remote && !isStoreDataEmpty(remote)) {
-          if (isStoreDataEmpty(localNow)) {
+        if (hadLocalReset) {
+          // Apagar os dados antigos na nuvem primeiro, substituindo pelos novos dados / estado limpo local
+          const stampedLocal: CaixaStockData = {
+            ...localNow,
+            resetAt: localReset || new Date().toISOString(),
+          };
+          dataRef.current = stampedLocal;
+          setData(stampedLocal);
+          await persistState(stampedLocal, uid);
+          await pushCloudStore(uid, stampedLocal);
+          clearSyncQueue(uid);
+          setPendingQueue([]);
+          setLastCloudSyncedAt(new Date().toISOString(), uid);
+        } else if (remote && (remoteReset > localReset || !isStoreDataEmpty(remote))) {
+          if (remoteReset > localReset || isStoreDataEmpty(localNow)) {
             dataRef.current = remote;
             setData(remote);
             await persistState(remote, uid);
@@ -1727,9 +1780,15 @@ export default function App() {
               onArchiveMonth={handleArchiveMonth}
               onRestoreBackup={(restored) => {
                 const uid = activeUidRef.current;
-                dataRef.current = restored;
-                setData(restored);
-                persistState(restored, uid);
+                const resetIso = new Date().toISOString();
+                const stamped: CaixaStockData = {
+                  ...restored,
+                  resetAt: resetIso,
+                  lastUpdated: resetIso,
+                };
+                dataRef.current = stamped;
+                setData(stamped);
+                persistState(stamped, uid);
                 const nextQueue = enqueueSyncOp('restore_backup', uid);
                 setPendingQueue(nextQueue);
                 if (navigator.onLine && auth.currentUser && auth.currentUser.uid === uid) {
@@ -1739,7 +1798,8 @@ export default function App() {
               }}
               onClearAllData={() => {
                 const uid = activeUidRef.current;
-                const fresh = createInitialData();
+                const resetIso = new Date().toISOString();
+                const fresh = createInitialData(resetIso);
                 dataRef.current = fresh;
                 setData(fresh);
                 persistState(fresh, uid);
@@ -1747,9 +1807,13 @@ export default function App() {
                 setPendingQueue(nextQueue);
                 if (navigator.onLine && auth.currentUser && auth.currentUser.uid === uid) {
                   flushSyncQueue();
+                  showToast('Todos os dados antigos foram apagados no aparelho e na nuvem.');
+                } else {
+                  showToast(
+                    'Dados apagados no aparelho. Ao sincronizar, os dados antigos da nuvem serão apagados primeiro.'
+                  );
                 }
                 setReportsUnlocked(false);
-                showToast('Dados locais desta conta limpos com sucesso.');
               }}
               onOpenExpense={() => {
                 if (!canWriteOperations) {

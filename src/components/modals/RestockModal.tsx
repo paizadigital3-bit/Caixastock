@@ -85,9 +85,13 @@ function parseRestockDraftMetrics(
     : 1;
   const totalUnits = boxes * upb + loose;
 
-  const effectiveBasis: 'unit' | 'box' =
-    item.acquisitionBasis === 'auto'
-      ? boxes > 0 && loose === 0
+  const mustUseBoxBasis = boxes > 0 && loose > 0;
+
+  // Se comprou por caixa E por unidade (misto), é obrigatório colocar o custo por caixa
+  const effectiveBasis: 'unit' | 'box' = mustUseBoxBasis
+    ? 'box'
+    : item.acquisitionBasis === 'auto'
+      ? boxes > 0
         ? 'box'
         : 'unit'
       : item.acquisitionBasis;
@@ -107,6 +111,7 @@ function parseRestockDraftMetrics(
     boxes,
     loose,
     totalUnits,
+    mustUseBoxBasis,
     effectiveBasis,
     acqPricePerBase,
     acquisitionTotal,
@@ -238,8 +243,16 @@ export const RestockModal: React.FC<RestockModalProps> = ({
     if (m.usesBoxes && (Number(item.unitsPerBox) || 0) < 1) {
       return `${labelPrefix}Indique quantas unidades tem cada caixa.`;
     }
+    if (
+      m.mustUseBoxBasis &&
+      (item.acquisitionPrice.trim() === '' || m.acqPricePerBase <= 0)
+    ) {
+      return `${labelPrefix}Como preencheu compra por caixa e por unidade, é obrigatório indicar o Custo de Aquisição por Caixa em Kz.`;
+    }
     if (item.acquisitionPrice.trim() === '') {
-      return `${labelPrefix}Preencha o Preço de Aquisição em Kz.`;
+      return `${labelPrefix}Preencha o Preço de Aquisição (${
+        m.effectiveBasis === 'box' ? 'por Caixa' : 'por Unidade'
+      }) em Kz.`;
     }
     return null;
   };
@@ -356,10 +369,10 @@ export const RestockModal: React.FC<RestockModalProps> = ({
     onChange: (patch: Partial<RestockDraftItem>) => void,
     labelPrefix = ''
   ) => {
-    const showBasisToggle = metrics.boxes > 0;
+    const showBasisToggle = metrics.boxes > 0 && !metrics.mustUseBoxBasis;
     const qtyLabel =
       metrics.effectiveBasis === 'box'
-        ? `${Number((metrics.totalUnits / metrics.upb).toFixed(2))} cx`
+        ? `${String(Number((metrics.totalUnits / metrics.upb).toFixed(2))).replace('.', ',')} cx`
         : `${metrics.totalUnits} un`;
 
     return (
@@ -369,31 +382,37 @@ export const RestockModal: React.FC<RestockModalProps> = ({
             {labelPrefix}Preço de Aquisição (
             {metrics.effectiveBasis === 'box' ? 'por Caixa' : 'por Unidade'}) em Kz *
           </label>
-          {showBasisToggle && (
-            <div className="inline-flex rounded-lg bg-[#0A110E] border border-emerald-900/60 p-0.5 text-[11px]">
-              <button
-                type="button"
-                onClick={() => onChange({ acquisitionBasis: 'unit' })}
-                className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
-                  metrics.effectiveBasis === 'unit'
-                    ? 'bg-[#0E6B47] text-white'
-                    : 'text-[#9CB3A7]'
-                }`}
-              >
-                Por Un.
-              </button>
-              <button
-                type="button"
-                onClick={() => onChange({ acquisitionBasis: 'box' })}
-                className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
-                  metrics.effectiveBasis === 'box'
-                    ? 'bg-[#0E6B47] text-white'
-                    : 'text-[#9CB3A7]'
-                }`}
-              >
-                Por Caixa
-              </button>
-            </div>
+          {metrics.mustUseBoxBasis ? (
+            <span className="px-2 py-0.5 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[11px] font-bold text-[#FFE169]">
+              Obrigatório por Caixa
+            </span>
+          ) : (
+            showBasisToggle && (
+              <div className="inline-flex rounded-lg bg-[#0A110E] border border-emerald-900/60 p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => onChange({ acquisitionBasis: 'unit' })}
+                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                    metrics.effectiveBasis === 'unit'
+                      ? 'bg-[#0E6B47] text-white'
+                      : 'text-[#9CB3A7]'
+                  }`}
+                >
+                  Por Un.
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChange({ acquisitionBasis: 'box' })}
+                  className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                    metrics.effectiveBasis === 'box'
+                      ? 'bg-[#0E6B47] text-white'
+                      : 'text-[#9CB3A7]'
+                  }`}
+                >
+                  Por Caixa
+                </button>
+              </div>
+            )
           )}
         </div>
 
@@ -402,10 +421,23 @@ export const RestockModal: React.FC<RestockModalProps> = ({
           min="0"
           step="any"
           value={item.acquisitionPrice}
-          onChange={(e) => onChange({ acquisitionPrice: e.target.value })}
-          placeholder="Ex: 20000"
+          onChange={(e) => {
+            setError('');
+            onChange({ acquisitionPrice: e.target.value });
+          }}
+          placeholder={
+            metrics.effectiveBasis === 'box'
+              ? 'Ex: custo de 1 caixa em Kz'
+              : 'Ex: 20000'
+          }
           className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0A110E] border border-emerald-900/60 text-sm text-white tabular-nums focus:outline-none focus:border-[#D4AF37]"
         />
+
+        {metrics.mustUseBoxBasis && (
+          <p className="text-[11px] text-[#D4AF37]">
+            Como preencheu caixas e unidades, coloque o custo de aquisição de 1 caixa (o total das unidades extras é calculado proporcionalmente).
+          </p>
+        )}
 
         {metrics.totalUnits > 0 && metrics.acqPricePerBase > 0 && (
           <p className="text-[11px] text-[#9CB3A7] tabular-nums">

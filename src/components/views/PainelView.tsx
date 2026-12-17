@@ -580,7 +580,7 @@ export const PainelView: React.FC<PainelViewProps> = ({
                       </p>
                       <p className="text-xs font-bold text-red-400 tabular-nums">
                         {product.stockUnits === 0
-                          ? 'SEM STOCK (0 un)'
+                          ? `SEM STOCK (${formatStockBreakdown(0, product.unitsPerBox)})`
                           : `STOCK BAIXO: ${formatStockBreakdown(
                               product.stockUnits,
                               product.unitsPerBox

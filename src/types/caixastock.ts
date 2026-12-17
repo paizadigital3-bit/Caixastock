@@ -129,6 +129,7 @@ export interface CaixaStockData {
   reportsPin: string;
   archivedMonths: ArchivedMonth[];
   pastMonthsOperations: PastMonthsOperation[];
+  resetAt?: string;
   lastUpdated: string;
 }
 

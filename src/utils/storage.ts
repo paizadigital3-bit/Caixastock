@@ -90,7 +90,8 @@ function ensureLegacyMigratedSync(): void {
   }
 }
 
-export function createInitialData(): CaixaStockData {
+export function createInitialData(resetAt = ''): CaixaStockData {
+  const now = new Date().toISOString();
   return {
     version: 1,
     products: [],
@@ -103,7 +104,8 @@ export function createInitialData(): CaixaStockData {
     reportsPin: '0000',
     archivedMonths: [],
     pastMonthsOperations: [],
-    lastUpdated: new Date().toISOString(),
+    resetAt,
+    lastUpdated: resetAt || now,
   };
 }
 
@@ -131,6 +133,7 @@ export function sanitizeData(raw: unknown): CaixaStockData {
     pastMonthsOperations: Array.isArray(obj.pastMonthsOperations)
       ? obj.pastMonthsOperations
       : [],
+    resetAt: typeof obj.resetAt === 'string' ? obj.resetAt : '',
     lastUpdated:
       typeof obj.lastUpdated === 'string' ? obj.lastUpdated : new Date().toISOString(),
   };
@@ -181,13 +184,30 @@ function mergeById<T extends { id: string }>(
 }
 
 /**
- * Mescla registos locais e da nuvem DA MESMA CONTA sem nunca sobrescrever
- * dados locais válidos com dados vazios vindos da nuvem.
+ * Mescla registos locais e da nuvem DA MESMA CONTA respeitando limpezas/reinícios (resetAt).
+ * Se um dos lados tiver sido limpo mais recentemente (resetAt maior), descarta os dados antigos
+ * do outro lado em vez de juntar lucros/vendas antigas com os novos dados.
  */
 export function mergeCaixaStockData(
   local: CaixaStockData,
   remote: CaixaStockData
 ): CaixaStockData {
+  const localReset = local.resetAt || '';
+  const remoteReset = remote.resetAt || '';
+
+  if (localReset > remoteReset) {
+    return {
+      ...local,
+      resetAt: localReset,
+    };
+  }
+  if (remoteReset > localReset) {
+    return {
+      ...remote,
+      resetAt: remoteReset,
+    };
+  }
+
   if (isStoreDataEmpty(remote)) {
     return local;
   }
@@ -277,6 +297,7 @@ export function mergeCaixaStockData(
     reportsPin: chosenPin,
     archivedMonths,
     pastMonthsOperations,
+    resetAt: localReset >= remoteReset ? localReset : remoteReset,
     lastUpdated:
       localIsNewer ? local.lastUpdated : remote.lastUpdated || new Date().toISOString(),
   };

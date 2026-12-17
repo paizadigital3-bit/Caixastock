@@ -13,13 +13,16 @@ import {
   Layers,
   ShoppingCart,
   Trash2,
+  Search,
 } from 'lucide-react';
 import { PaymentMethod, Product, SaleMode } from '../../types/caixastock';
 import {
   addDaysToDateString,
   formatKz,
   formatStockBreakdown,
+  fuzzyMatchScore,
   generateId,
+  normalizeText,
 } from '../../utils/formatters';
 
 export interface SaleItemPayload {
@@ -71,6 +74,65 @@ function getAllowedModes(p: Product | null): SaleMode[] {
   return ['unit', 'box', 'mixed'];
 }
 
+function highlightMatch(text: string, query: string): React.ReactNode {
+  const cleanQuery = normalizeText(query);
+  if (!cleanQuery) return text;
+  const terms = cleanQuery.split(/\s+/).filter((t) => t.length >= 2);
+  if (terms.length === 0) terms.push(cleanQuery);
+
+  // Map normalized characters back to original indices to preserve accents/case
+  const normChars: string[] = [];
+  const origIndices: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const decomposed = text[i]
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    for (let j = 0; j < decomposed.length; j++) {
+      normChars.push(decomposed[j]);
+      origIndices.push(i);
+    }
+  }
+  const normStr = normChars.join('');
+  const highlightMask = new Array<boolean>(text.length).fill(false);
+
+  for (const term of terms) {
+    let startPos = 0;
+    while (startPos < normStr.length) {
+      const idx = normStr.indexOf(term, startPos);
+      if (idx === -1) break;
+      for (let k = idx; k < idx + term.length; k++) {
+        const origIdx = origIndices[k];
+        if (origIdx !== undefined) highlightMask[origIdx] = true;
+      }
+      startPos = idx + term.length;
+    }
+  }
+
+  const parts: React.ReactNode[] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const active = highlightMask[cursor];
+    let end = cursor + 1;
+    while (end < text.length && highlightMask[end] === active) end++;
+    const slice = text.slice(cursor, end);
+    parts.push(
+      active ? (
+        <mark
+          key={`${cursor}-${end}`}
+          className="bg-[#D4AF37]/30 text-[#FFE169] rounded px-0.5 font-extrabold"
+        >
+          {slice}
+        </mark>
+      ) : (
+        <React.Fragment key={`${cursor}-${end}`}>{slice}</React.Fragment>
+      )
+    );
+    cursor = end;
+  }
+  return parts;
+}
+
 export const SaleModal: React.FC<SaleModalProps> = ({
   isOpen,
   product,
@@ -86,6 +148,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
   const [flowStep, setFlowStep] = useState<'choose' | 'single' | 'multi'>('choose');
   const [selectedId, setSelectedId] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [saleMode, setSaleMode] = useState<SaleMode>('unit');
   const [boxesQty, setBoxesQty] = useState(1);
   const [unitsQty, setUnitsQty] = useState(1);
@@ -117,6 +180,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     wasOpenRef.current = true;
     setError('');
     setAddedNotice(null);
+    setSearchQuery('');
     setCartItems([]);
     const initialProd =
       product && product.stockUnits > 0 ? product : availableProducts[0] || null;
@@ -156,6 +220,29 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     }
     return { totalAmount, capitalReturn, profitAmount, totalUnits };
   }, [cartItems]);
+
+  const trimmedQuery = searchQuery.trim();
+  const filteredAvailableProducts = useMemo(() => {
+    if (!trimmedQuery) return availableProducts;
+    return availableProducts
+      .map((p) => {
+        const score = fuzzyMatchScore(trimmedQuery, p.name);
+        const rem =
+          flowStep === 'multi'
+            ? Math.max(0, p.stockUnits - (reservedUnitsByProduct.get(p.id) || 0))
+            : p.stockUnits;
+        return { p, score, rem };
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if ((b.rem > 0 ? 1 : 0) !== (a.rem > 0 ? 1 : 0)) {
+          return (b.rem > 0 ? 1 : 0) - (a.rem > 0 ? 1 : 0);
+        }
+        return a.p.name.localeCompare(b.p.name, 'pt');
+      })
+      .map((entry) => entry.p);
+  }, [availableProducts, trimmedQuery, flowStep, reservedUnitsByProduct]);
 
   if (!isOpen) return null;
 
@@ -222,7 +309,10 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     }
     if (exceedsStock) {
       setError(
-        `Stock restante insuficiente (${remainingStockForActive} un disponíveis para "${activeProduct.name}").`
+        `Stock restante insuficiente (${formatStockBreakdown(
+          remainingStockForActive,
+          upb
+        )} disponíveis para "${activeProduct.name}").`
       );
       return;
     }
@@ -243,6 +333,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
 
     const nextCart = [...cartItems, newEntry];
     setCartItems(nextCart);
+    setSearchQuery('');
     setAddedNotice(`${activeProduct.name} adicionado ao cesto!`);
 
     // Calcular stock restante após adicionar e preparar próximo produto se esgotou
@@ -295,7 +386,10 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     }
     if (exceedsStock) {
       setError(
-        `Quantidade superior ao stock disponível (${activeProduct.stockUnits} unidades).`
+        `Quantidade superior ao stock disponível (${formatStockBreakdown(
+          activeProduct.stockUnits,
+          upb
+        )}).`
       );
       return;
     }
@@ -495,21 +589,169 @@ export const SaleModal: React.FC<SaleModalProps> = ({
     </div>
   );
 
+  const renderProductPicker = (isCartMode: boolean) => {
+    const isSearching = searchQuery.trim().length > 0;
+
+    return (
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <label className="block text-xs font-bold text-[#DCE7E1]">
+            Produto ({availableProducts.length} em stock)
+          </label>
+          {isSearching && (
+            <span className="text-[11px] font-semibold text-[#D4AF37] tabular-nums">
+              {filteredAvailableProducts.length}{' '}
+              {filteredAvailableProducts.length === 1 ? 'encontrado' : 'encontrados'}
+            </span>
+          )}
+        </div>
+
+        {/* Pesquisa inteligente e intuitiva de produto */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#D4AF37] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            inputMode="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (filteredAvailableProducts.length > 0) {
+                  handleProductChange(filteredAvailableProducts[0].id);
+                  setSearchQuery('');
+                }
+              } else if (e.key === 'Escape' && searchQuery) {
+                e.preventDefault();
+                setSearchQuery('');
+              }
+            }}
+            placeholder="Pesquisar produto (ex: arroz, agua 1.5...)"
+            aria-label="Pesquisar produto"
+            className="w-full min-h-[44px] pl-10 pr-10 py-2 rounded-xl bg-[#0A110E] border border-emerald-800/80 text-sm text-white placeholder-[#7B9486] focus:outline-none focus:border-[#D4AF37]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] rounded-lg text-[#9CB3A7] hover:text-white hover:bg-white/5 flex items-center justify-center cursor-pointer"
+              aria-label="Limpar pesquisa"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {isSearching ? (
+          filteredAvailableProducts.length === 0 ? (
+            <div className="p-3.5 rounded-xl bg-[#060B09] border border-emerald-900/60 flex items-center justify-between gap-3">
+              <span className="text-xs text-[#9CB3A7]">
+                Nenhum produto encontrado para &quot;{searchQuery.trim()}&quot;. Verifique o nome ou limpe a pesquisa.
+              </span>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="px-2.5 py-1.5 rounded-lg bg-[#16261F] text-xs font-semibold text-[#FFE169] hover:bg-[#1E352B] shrink-0 cursor-pointer"
+              >
+                Limpar
+              </button>
+            </div>
+          ) : (
+            <div className="max-h-56 overflow-y-auto rounded-xl bg-[#060B09] border-2 border-[#D4AF37]/60 divide-y divide-emerald-900/40">
+              {filteredAvailableProducts.map((p, idx) => {
+                const inCartUnits = isCartMode
+                  ? reservedUnitsByProduct.get(p.id) || 0
+                  : 0;
+                const rem = isCartMode
+                  ? Math.max(0, p.stockUnits - inCartUnits)
+                  : p.stockUnits;
+                const isSelected = p.id === selectedId;
+
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      handleProductChange(p.id);
+                      setSearchQuery('');
+                    }}
+                    className={`w-full min-h-[48px] px-3.5 py-2.5 text-left flex flex-col gap-1 transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0E6B47]/35 text-[#FFE169]'
+                        : idx === 0
+                          ? 'bg-[#111C17]/70 hover:bg-[#16261F] text-white'
+                          : 'hover:bg-[#111C17] text-white'
+                    }`}
+                  >
+                    <p className="text-sm font-bold leading-snug break-words">
+                      {highlightMatch(p.name, searchQuery)}
+                    </p>
+                    <p
+                      className={`text-xs font-semibold tabular-nums ${
+                        rem === 0 ? 'text-red-400' : 'text-[#D4AF37]'
+                      }`}
+                    >
+                      {rem === 0
+                        ? 'Restante: 0 un (tudo no cesto)'
+                        : `${isCartMode ? 'Restante' : 'Disponível'}: ${formatStockBreakdown(
+                            rem,
+                            p.unitsPerBox
+                          )}`}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )
+        ) : (
+          <select
+            value={selectedId}
+            onChange={(e) => handleProductChange(e.target.value)}
+            className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#060B09] border-2 border-[#D4AF37]/70 text-sm sm:text-base font-extrabold text-[#FFE169] focus:outline-none focus:border-[#FFE169]"
+          >
+            {availableProducts.map((p) => {
+              const inCartUnits = isCartMode
+                ? reservedUnitsByProduct.get(p.id) || 0
+                : 0;
+              const rem = isCartMode
+                ? Math.max(0, p.stockUnits - inCartUnits)
+                : p.stockUnits;
+              return (
+                <option key={p.id} value={p.id}>
+                  {p.name} — {isCartMode ? 'Restante' : 'Disp'}:{' '}
+                  {formatStockBreakdown(rem, p.unitsPerBox)}
+                  {inCartUnits > 0 ? ` (${inCartUnits} un no cesto)` : ''}
+                </option>
+              );
+            })}
+          </select>
+        )}
+      </div>
+    );
+  };
+
   const renderProductQuantityBuilder = () => {
     if (!activeProduct) return null;
     return (
       <>
         {/* Destaque de Alta Legibilidade ao Sol: Produto + Quantidade */}
-        <div className="rounded-xl bg-[#050A08] border-2 border-[#FFE169]/70 px-4 py-3 flex items-center justify-between gap-3">
+        <div className="rounded-xl bg-[#050A08] border-2 border-[#FFE169]/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
           <div className="min-w-0">
             <span className="block text-[11px] font-bold uppercase tracking-wider text-[#9CB3A7]">
               Produto Selecionado
             </span>
-            <p className="text-lg sm:text-xl font-black text-[#FFE169] leading-tight truncate">
+            <p className="text-lg sm:text-xl font-black text-[#FFE169] leading-tight break-words">
               {activeProduct.name}
             </p>
+            <p className="mt-0.5 text-[11px] font-semibold text-[#9CB3A7] tabular-nums">
+              Restam:{' '}
+              <span className="text-[#D4AF37]">
+                {formatStockBreakdown(remainingStockForActive, upb)}
+              </span>
+            </p>
           </div>
-          <div className="text-right shrink-0">
+          <div className="sm:text-right shrink-0">
             <span className="block text-[11px] font-bold uppercase tracking-wider text-[#9CB3A7]">
               Qtd. a Vender
             </span>
@@ -652,9 +894,13 @@ export const SaleModal: React.FC<SaleModalProps> = ({
             <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
             <span>
               Stock insuficiente: pediu{' '}
-              <strong className="tabular-nums">{totalUnitsDraft} un</strong>, mas
-              só restam{' '}
-              <strong className="tabular-nums">{remainingStockForActive} un</strong>{' '}
+              <strong className="tabular-nums">
+                {formatStockBreakdown(totalUnitsDraft, upb)}
+              </strong>
+              , mas só restam{' '}
+              <strong className="tabular-nums">
+                {formatStockBreakdown(remainingStockForActive, upb)}
+              </strong>{' '}
               disponíveis{alreadyInCartForActive > 0 ? ' (descontando o cesto)' : ''}.
             </span>
           </div>
@@ -679,6 +925,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                   type="button"
                   onClick={() => {
                     setError('');
+                    setSearchQuery('');
                     setFlowStep('choose');
                   }}
                   className="min-h-[40px] min-w-[40px] rounded-xl bg-[#16261F] text-[#DCE7E1] hover:text-white flex items-center justify-center cursor-pointer"
@@ -746,6 +993,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                 type="button"
                 onClick={() => {
                   setError('');
+                  setSearchQuery('');
                   setFlowStep('single');
                 }}
                 className="min-h-[124px] p-5 rounded-2xl bg-[#0A110E] border border-emerald-800/70 hover:border-[#D4AF37] text-left flex flex-col justify-between gap-3 transition-colors cursor-pointer group"
@@ -767,6 +1015,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                 type="button"
                 onClick={() => {
                   setError('');
+                  setSearchQuery('');
                   setFlowStep('multi');
                 }}
                 className="min-h-[124px] p-5 rounded-2xl bg-[#0A110E] border border-emerald-800/70 hover:border-[#D4AF37] text-left flex flex-col justify-between gap-3 transition-colors cursor-pointer group"
@@ -795,22 +1044,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-bold text-[#DCE7E1] mb-1.5">
-                Produto
-              </label>
-              <select
-                value={selectedId}
-                onChange={(e) => handleProductChange(e.target.value)}
-                className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-[#060B09] border-2 border-[#D4AF37]/70 text-base font-extrabold text-[#FFE169] focus:outline-none focus:border-[#FFE169]"
-              >
-                {availableProducts.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — Disp: {formatStockBreakdown(p.stockUnits, p.unitsPerBox)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {renderProductPicker(false)}
 
             {renderProductQuantityBuilder()}
             {renderPaymentMethodSection()}
@@ -863,25 +1097,7 @@ export const SaleModal: React.FC<SaleModalProps> = ({
                 )}
               </div>
 
-              <div>
-                <select
-                  value={selectedId}
-                  onChange={(e) => handleProductChange(e.target.value)}
-                  className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl bg-[#060B09] border-2 border-[#D4AF37]/70 text-sm sm:text-base font-extrabold text-[#FFE169] focus:outline-none focus:border-[#FFE169]"
-                >
-                  {availableProducts.map((p) => {
-                    const rem = Math.max(
-                      0,
-                      p.stockUnits - (reservedUnitsByProduct.get(p.id) || 0)
-                    );
-                    return (
-                      <option key={p.id} value={p.id}>
-                        {p.name} — Restante: {formatStockBreakdown(rem, p.unitsPerBox)}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
+              {renderProductPicker(true)}
 
               {renderProductQuantityBuilder()}
 

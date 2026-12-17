@@ -112,6 +112,7 @@ service cloud.firestore {
           'capitalAdjustments',
           'archivedMonths',
           'pastMonthsOperations',
+          'resetAt',
           'clientUpdatedAt',
           'updatedAt'
         ]) &&
@@ -127,6 +128,7 @@ service cloud.firestore {
         isBoundedMapList(data.capitalAdjustments, 1000) &&
         isBoundedMapList(data.archivedMonths, 240) &&
         isBoundedMapList(data.pastMonthsOperations, 3000) &&
+        (!('resetAt' in data) || (data.resetAt is string && data.resetAt.size() <= 40)) &&
         data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 40 &&
         data.updatedAt is timestamp;
     }
@@ -407,6 +409,7 @@ service cloud.firestore {
           'capitalAdjustments',
           'archivedMonths',
           'pastMonthsOperations',
+          'resetAt',
           'clientUpdatedAt',
           'updatedAt'
         ]);

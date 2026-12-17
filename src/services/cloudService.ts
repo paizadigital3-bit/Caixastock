@@ -293,6 +293,7 @@ export async function fetchCloudStore(uid: string): Promise<CaixaStockData | nul
       capitalAdjustments: raw.capitalAdjustments,
       archivedMonths: raw.archivedMonths,
       pastMonthsOperations: raw.pastMonthsOperations,
+      resetAt: typeof raw.resetAt === 'string' ? raw.resetAt : '',
       lastUpdated:
         typeof raw.clientUpdatedAt === 'string'
           ? raw.clientUpdatedAt
@@ -322,6 +323,7 @@ export async function pushCloudStore(uid: string, data: CaixaStockData): Promise
     capitalAdjustments: (data.capitalAdjustments || []).slice(0, 1000),
     archivedMonths: (data.archivedMonths || []).slice(0, 240),
     pastMonthsOperations: (data.pastMonthsOperations || []).slice(0, 3000),
+    resetAt: (data.resetAt || '').slice(0, 40),
     clientUpdatedAt: (data.lastUpdated || new Date().toISOString()).slice(0, 40),
   });
 
